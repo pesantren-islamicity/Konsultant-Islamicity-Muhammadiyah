@@ -12,17 +12,27 @@ import {
   FileSpreadsheet,
   Download,
   Receipt,
-  HeartHandshake
+  HeartHandshake,
+  MapPin,
+  LocateFixed,
+  Loader2
 } from 'lucide-react';
-import { ZakatTransaction, UserProfile, IslamicEvent, PrayerTimeData, Language } from '../../types';
+import { ZakatTransaction, UserProfile, IslamicEvent, Language } from '../../types';
 import { translations } from '../../services/i18n';
 import { ExportService } from '../../services/exportService';
+import { INDONESIAN_CITY_PRESETS } from '../../services/prayerTimeService';
+import { GpsPrayerLocation, useRealTimePrayer } from '../../hooks/useRealTimePrayer';
 
 interface OverviewDashboardProps {
   transactions: ZakatTransaction[];
   members: UserProfile[];
   events: IslamicEvent[];
-  prayerTime: PrayerTimeData;
+  selectedPrayerCityId: string;
+  gpsPrayerLocation: GpsPrayerLocation | null;
+  isDetectingPrayerGps: boolean;
+  prayerGpsError: string | null;
+  onSelectPrayerCity: (cityId: string) => void;
+  onDetectPrayerGps: () => void;
   language: Language;
   onOpenPaymentModal: () => void;
   onNavigateTab: (tab: string) => void;
@@ -33,13 +43,20 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   transactions,
   members,
   events,
-  prayerTime,
+  selectedPrayerCityId,
+  gpsPrayerLocation,
+  isDetectingPrayerGps,
+  prayerGpsError,
+  onSelectPrayerCity,
+  onDetectPrayerGps,
   language,
   onOpenPaymentModal,
   onNavigateTab,
   onPrintReceipt,
 }) => {
   const t = translations[language];
+  const prayerSnapshot = useRealTimePrayer(selectedPrayerCityId, gpsPrayerLocation);
+  const activePrayerItem = prayerSnapshot.items.find(i => i.key === prayerSnapshot.activeKey);
 
   const totalZakatAmount = transactions.reduce((acc, curr) => acc + curr.amount, 586240000000);
 
@@ -133,57 +150,134 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
 
       </div>
 
-      {/* Synchronized Prayer Times & Today's Calendar Strip */}
-      <div className="p-5 bg-emerald-900 text-white rounded-xl shadow-xs border border-emerald-800">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-emerald-800/80">
-          <div>
-            <div className="flex items-center gap-2 text-xs text-emerald-200">
-              <Clock className="w-4 h-4" />
+      {/* Synchronized Real-Time Prayer Times & Today's Calendar Strip */}
+      <div className="p-5 bg-emerald-900 text-white rounded-xl shadow-xs border border-emerald-800 space-y-4">
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 pb-4 border-b border-emerald-800/80">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-200">
+              <Clock className="w-4 h-4 shrink-0" />
               <span>{t.dashboard.todayPrayers}</span>
               <span aria-hidden="true">·</span>
-              <span>{prayerTime.city}</span>
+              <span>{prayerSnapshot.prayerData.city}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono font-bold text-white tabular-nums">
+                {prayerSnapshot.currentTimeFormatted} {prayerSnapshot.tzAbbr}
+              </span>
             </div>
-            <div className="text-lg font-bold mt-0.5">
-              {prayerTime.hijriDateStr} · Kalender Internasional Tarjih
+            <div className="text-lg font-bold tracking-tight">
+              {prayerSnapshot.prayerData.hijriDateStr} · {prayerSnapshot.gregorianDateFormatted}
+            </div>
+            <div className="text-xs text-emerald-200/90 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                Waktu saat ini: <strong className="text-white">{activePrayerItem?.label || 'Isya'}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Menuju <strong className="text-white">{prayerSnapshot.nextLabel}</strong> ({prayerSnapshot.nextTime}) dalam{' '}
+                <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                  {prayerSnapshot.countdownFormatted}
+                </span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="text-emerald-300/80">Kalender Internasional Tarjih</span>
             </div>
           </div>
-          <button
-            onClick={() => onNavigateTab('calendar')}
-            className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 shrink-0"
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Lihat Kalender Hijriah Lengkap</span>
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 bg-emerald-950/60 border border-emerald-700/70 rounded-lg px-2.5 py-1.5">
+              <MapPin className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <select
+                value={selectedPrayerCityId}
+                onChange={e => onSelectPrayerCity(e.target.value)}
+                aria-label="Pilih lokasi jadwal shalat"
+                className="bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer pr-1"
+              >
+                {INDONESIAN_CITY_PRESETS.map(city => (
+                  <option key={city.id} value={city.id} className="bg-emerald-950 text-white">
+                    {city.label} ({city.tzAbbr})
+                  </option>
+                ))}
+                <option value="gps" className="bg-emerald-950 text-white">
+                  {gpsPrayerLocation ? 'Lokasi GPS Saya' : 'Deteksi Lokasi GPS Saya...'}
+                </option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={onDetectPrayerGps}
+              disabled={isDetectingPrayerGps}
+              title="Sesuaikan waktu shalat dengan koordinat GPS perangkat saat ini"
+              className="px-3 py-1.5 bg-emerald-800/90 hover:bg-emerald-700 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              {isDetectingPrayerGps ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <LocateFixed className="w-3.5 h-3.5" />
+              )}
+              <span>{isDetectingPrayerGps ? 'Mendeteksi...' : 'Lokasi Saya'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('calendar')}
+              className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Lihat Kalender Hijriah Lengkap</span>
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 mt-4 text-center">
-          <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-700/50">
-            <div className="text-[11px] text-emerald-300 font-medium">Subuh</div>
-            <div className="text-base font-bold font-mono mt-0.5 tabular-nums">{prayerTime.fajr}</div>
+        {prayerGpsError && (
+          <div className="text-xs text-amber-200 bg-amber-950/50 border border-amber-500/40 rounded-lg px-3 py-2">
+            {prayerGpsError}
           </div>
-          <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-700/50">
-            <div className="text-[11px] text-emerald-300 font-medium">Terbit</div>
-            <div className="text-base font-bold font-mono mt-0.5 tabular-nums">{prayerTime.sunrise}</div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-700/50">
-            <div className="text-[11px] text-emerald-300 font-medium">Dzuhur</div>
-            <div className="text-base font-bold font-mono mt-0.5 tabular-nums">{prayerTime.dhuhr}</div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-700/50">
-            <div className="text-[11px] text-emerald-300 font-medium">Ashar</div>
-            <div className="text-base font-bold font-mono mt-0.5 tabular-nums">{prayerTime.asr}</div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-emerald-700/70 border-2 border-emerald-400 font-bold shadow-xs">
-            <div className="text-[11px] text-emerald-100 font-semibold flex items-center justify-center gap-1">
-              <span>Maghrib</span>
-              <span className="text-[9px] bg-emerald-500 px-1 rounded">Aktif</span>
-            </div>
-            <div className="text-base font-bold font-mono mt-0.5 tabular-nums">{prayerTime.maghrib}</div>
-          </div>
-          <div className="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-700/50">
-            <div className="text-[11px] text-emerald-300 font-medium">Isya</div>
-            <div className="text-base font-bold font-mono mt-0.5 tabular-nums">{prayerTime.isha}</div>
-          </div>
+        )}
+
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 text-center">
+          {prayerSnapshot.items.map(item => {
+            const isActive = item.key === prayerSnapshot.activeKey;
+            const isNext = item.key === prayerSnapshot.nextKey;
+
+            return (
+              <div
+                key={item.key}
+                className={`p-2.5 rounded-lg transition-colors ${
+                  isActive
+                    ? 'bg-emerald-700/75 border-2 border-emerald-400 font-bold shadow-xs'
+                    : isNext
+                    ? 'bg-emerald-950/60 border border-emerald-400/60'
+                    : 'bg-emerald-950/40 border border-emerald-700/50'
+                }`}
+              >
+                <div
+                  className={`text-[11px] flex items-center justify-center gap-1.5 ${
+                    isActive
+                      ? 'text-white font-semibold'
+                      : isNext
+                      ? 'text-emerald-200 font-semibold'
+                      : 'text-emerald-300 font-medium'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {isActive && (
+                    <span className="text-[10px] font-bold text-emerald-200 uppercase tracking-wide">
+                      · Aktif
+                    </span>
+                  )}
+                  {!isActive && isNext && (
+                    <span className="text-[10px] font-medium text-emerald-300/90">
+                      · Berikutnya
+                    </span>
+                  )}
+                </div>
+                <div className="text-base font-bold font-mono mt-0.5 tabular-nums">
+                  {item.time}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

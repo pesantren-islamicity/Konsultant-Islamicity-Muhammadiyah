@@ -42,10 +42,10 @@ import {
 import { StorageService } from './services/storage';
 import {
   initialDakwahList,
-  upcomingIslamicEvents,
-  defaultPrayerTime
+  upcomingIslamicEvents
 } from './data/mockData';
 import { ExportService } from './services/exportService';
+import { GpsPrayerLocation, formatUtcOffsetAbbr } from './hooks/useRealTimePrayer';
 
 export default function App() {
   // Theme state
@@ -124,6 +124,44 @@ export default function App() {
   const [waqfBlockchainBlocks, setWaqfBlockchainBlocks] = useState<WaqfBlockchainBlock[]>(() => StorageService.getWaqfBlockchainBlocks());
   const [waqfPledges, setWaqfPledges] = useState<WaqfPledgeRecord[]>(() => StorageService.getWaqfPledges());
   const dakwahList = initialDakwahList;
+
+  // Real-time Prayer Location State
+  const [selectedPrayerCityId, setSelectedPrayerCityId] = useState<string>('yogyakarta');
+  const [gpsPrayerLocation, setGpsPrayerLocation] = useState<GpsPrayerLocation | null>(null);
+  const [isDetectingPrayerGps, setIsDetectingPrayerGps] = useState<boolean>(false);
+  const [prayerGpsError, setPrayerGpsError] = useState<string | null>(null);
+
+  const handleDetectPrayerGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setPrayerGpsError('Geolokasi browser tidak tersedia pada perangkat ini.');
+      return;
+    }
+    setIsDetectingPrayerGps(true);
+    setPrayerGpsError(null);
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        const { latitude, longitude } = pos.coords;
+        const tzOffsetHours = -new Date().getTimezoneOffset() / 60;
+        const tzAbbr = formatUtcOffsetAbbr(tzOffsetHours);
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        setGpsPrayerLocation({
+          latitude,
+          longitude,
+          tzOffsetHours,
+          timeZone,
+          tzAbbr,
+          cityDisplay: `Lokasi GPS (${latitude.toFixed(2)}°, ${longitude.toFixed(2)}° · ${tzAbbr})`,
+        });
+        setSelectedPrayerCityId('gps');
+        setIsDetectingPrayerGps(false);
+      },
+      () => {
+        setPrayerGpsError('Izin lokasi ditolak atau gagal dideteksi. Menggunakan jadwal kota terpilih.');
+        setIsDetectingPrayerGps(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+    );
+  };
 
   // Modals state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
@@ -330,7 +368,19 @@ export default function App() {
             transactions={transactions}
             members={members}
             events={upcomingIslamicEvents}
-            prayerTime={defaultPrayerTime}
+            selectedPrayerCityId={selectedPrayerCityId}
+            gpsPrayerLocation={gpsPrayerLocation}
+            isDetectingPrayerGps={isDetectingPrayerGps}
+            prayerGpsError={prayerGpsError}
+            onSelectPrayerCity={id => {
+              setPrayerGpsError(null);
+              if (id === 'gps' && !gpsPrayerLocation) {
+                handleDetectPrayerGps();
+              } else {
+                setSelectedPrayerCityId(id);
+              }
+            }}
+            onDetectPrayerGps={handleDetectPrayerGps}
             language={language}
             onOpenPaymentModal={() => handleOpenPayment()}
             onNavigateTab={setCurrentTab}
@@ -389,7 +439,22 @@ export default function App() {
         )}
 
         {currentTab === 'calendar' && (
-          <IslamicCalendar language={language} />
+          <IslamicCalendar
+            language={language}
+            selectedPrayerCityId={selectedPrayerCityId}
+            gpsPrayerLocation={gpsPrayerLocation}
+            isDetectingPrayerGps={isDetectingPrayerGps}
+            prayerGpsError={prayerGpsError}
+            onSelectPrayerCity={id => {
+              setPrayerGpsError(null);
+              if (id === 'gps' && !gpsPrayerLocation) {
+                handleDetectPrayerGps();
+              } else {
+                setSelectedPrayerCityId(id);
+              }
+            }}
+            onDetectPrayerGps={handleDetectPrayerGps}
+          />
         )}
 
         {currentTab === 'consultation' && (

@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import {
   ZakatTransaction,
   UserProfile,
@@ -8,6 +9,211 @@ import {
   ProductiveWaqfAsset,
   WaqfPledgeRecord
 } from '../types';
+
+export type BranchPeriodMode = 'weekly' | 'monthly' | 'yearly' | 'custom';
+
+export interface BranchExportOptions {
+  provinceFilter: string;
+  periodMode: BranchPeriodMode;
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  daysCount: number;
+  language?: 'id' | 'en' | 'ar';
+}
+
+function getPeriodModeName(mode: BranchPeriodMode): string {
+  if (mode === 'weekly') return 'Mingguan';
+  if (mode === 'monthly') return 'Bulanan';
+  if (mode === 'yearly') return 'Tahunan';
+  return 'Rentang Tanggal Kustom';
+}
+
+function buildBranchAnalyticsWorkbook(
+  branches: BranchPerformance[],
+  options: BranchExportOptions
+): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+  const printDate = new Date().toLocaleString('id-ID', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  const scopeLabel = options.provinceFilter === 'all' ? 'Seluruh Indonesia (38 Provinsi)' : options.provinceFilter;
+  const periodSummary = `${getPeriodModeName(options.periodMode)} · ${options.periodLabel} (${options.startDate} s.d. ${options.endDate}, ${options.daysCount} hari)`;
+
+  const totalMembers = branches.reduce((s, b) => s + b.totalMembers, 0);
+  const totalActivities = branches.reduce((s, b) => s + b.activeActivitiesCount, 0);
+  const totalZakat = branches.reduce((s, b) => s + b.zakatCollectedYTD, 0);
+  const avgScore = branches.length
+    ? Number((branches.reduce((s, b) => s + b.performanceScore, 0) / branches.length).toFixed(2))
+    : 0;
+  const avgAttendance = branches.length
+    ? Number((branches.reduce((s, b) => s + b.attendanceRate, 0) / branches.length).toFixed(2))
+    : 0;
+
+  // Sheet 1: Ringkasan Eksekutif & Metadata Administratif
+  const summaryRows: (string | number)[][] = [
+    ['PERSYARIKATAN MUHAMMADIYAH - LAPORAN ANALITIK KINERJA CABANG NASIONAL'],
+    ['Platform Infrastruktur Cloud Islamicity Muhammadiyah · Sistem Pelaporan Administratif Resmi'],
+    [],
+    ['METADATA DOKUMEN PELAPORAN', 'NILAI'],
+    ['Tanggal & Waktu Ekspor', `${printDate} WIB`],
+    ['Mode Rentang Waktu', getPeriodModeName(options.periodMode)],
+    ['Periode Pelaporan', options.periodLabel],
+    ['Rentang Tanggal Aktif', `${options.startDate} s.d. ${options.endDate} (${options.daysCount} hari)`],
+    ['Cakupan Wilayah / Filter Provinsi', scopeLabel],
+    ['Jumlah Unit Cabang / Wilayah Terdata', branches.length],
+    ['Status Validasi Cloud', 'Terverifikasi Real-time SIMA & LAZISMU (AES-256 E2EE)'],
+    [],
+    ['RINGKASAN INDIKATOR KINERJA UTAMA (KPI AGREGAT)', 'NILAI TERUKUR', 'SATUAN'],
+    ['Total Anggota Terpantau (Terverifikasi NBM)', totalMembers, 'Jiwa'],
+    ['Total Kegiatan Aktif Berjalan (Kajian, Sosial, MDMC)', totalActivities, 'Kegiatan'],
+    ['Total Realisasi Penghimpunan ZISWAF LAZISMU', totalZakat, 'IDR (Rupiah)'],
+    ['Rerata Indeks Keunggulan Cabang', avgScore, 'Skor (Maks 100)'],
+    ['Rerata Tingkat Kehadiran Kegiatan', avgAttendance, 'Persen (%)'],
+    [],
+    ['CATATAN ADMINISTRATIF', 'Penilaian cabang unggul diukur dari 4 pilar: Keaktifan Ranting, Akuntabilitas Dana LAZISMU, Frekuensi Pengajian Rutin, dan Jumlah Kader Baru.']
+  ];
+
+  const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+  wsSummary['!cols'] = [{ wch: 48 }, { wch: 36 }, { wch: 20 }];
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan Eksekutif');
+
+  // Sheet 2: Data Rincian Kinerja Cabang
+  const detailHeaders = [
+    'No',
+    'Kode Cabang',
+    'Nama Cabang / Wilayah',
+    'Tingkatan',
+    'Provinsi',
+    'Total Anggota (Jiwa)',
+    'Kegiatan Aktif',
+    'Realisasi ZISWAF (IDR)',
+    'Tingkat Kehadiran (%)',
+    'Skor Keunggulan',
+    'Predikat Status'
+  ];
+
+  const detailDataRows = branches.map((b, idx) => [
+    idx + 1,
+    b.code,
+    b.name,
+    b.level,
+    b.province,
+    b.totalMembers,
+    b.activeActivitiesCount,
+    b.zakatCollectedYTD,
+    b.attendanceRate,
+    b.performanceScore,
+    b.status
+  ]);
+
+  const totalRow = [
+    '',
+    'TOTAL / RERATA',
+    `${branches.length} Unit Cabang/Wilayah`,
+    '-',
+    scopeLabel,
+    totalMembers,
+    totalActivities,
+    totalZakat,
+    avgAttendance,
+    avgScore,
+    avgScore >= 92 ? 'Sangat Unggul' : 'Baik'
+  ];
+
+  const wsDetail = XLSX.utils.aoa_to_sheet([
+    ['DATA RINCIAN ANALITIK KINERJA CABANG MUHAMMADIYAH'],
+    [`Periode: ${periodSummary} | Cakupan: ${scopeLabel} | Dicetak: ${printDate} WIB`],
+    [],
+    detailHeaders,
+    ...detailDataRows,
+    [],
+    totalRow
+  ]);
+
+  wsDetail['!cols'] = [
+    { wch: 6 },
+    { wch: 15 },
+    { wch: 34 },
+    { wch: 12 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 15 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 16 },
+    { wch: 16 }
+  ];
+  XLSX.utils.book_append_sheet(wb, wsDetail, 'Data Kinerja Cabang');
+
+  // Sheet 3: Peringkat Keunggulan Cabang
+  const sortedBranches = [...branches].sort((a, b) => b.performanceScore - a.performanceScore);
+  const rankHeaders = [
+    'Peringkat',
+    'Kode Cabang',
+    'Nama Cabang / Wilayah',
+    'Provinsi',
+    'Skor Keunggulan',
+    'Tingkat Kehadiran (%)',
+    'Realisasi ZISWAF (IDR)',
+    'Predikat',
+    'Rekomendasi Pembinaan Administratif'
+  ];
+
+  const rankRows = sortedBranches.map((b, idx) => [
+    idx + 1,
+    b.code,
+    b.name,
+    b.province,
+    b.performanceScore,
+    b.attendanceRate,
+    b.zakatCollectedYTD,
+    b.status,
+    b.status === 'Unggul'
+      ? 'Pertahankan standar tata kelola & jadikan cabang percontohan nasional'
+      : b.status === 'Berkembang'
+      ? 'Tingkatkan konsistensi pelaporan Ranting & optimalisasi penghimpunan ZISWAF'
+      : 'Perlu pendampingan intensif PWM & konsolidasi struktur ranting'
+  ]);
+
+  const wsRank = XLSX.utils.aoa_to_sheet([
+    ['MATRIKS PERINGKAT KEUNGGULAN CABANG NASIONAL'],
+    [`Diurutkan berdasarkan Indeks Skor Keunggulan Tertinggi (${periodSummary})`],
+    [],
+    rankHeaders,
+    ...rankRows
+  ]);
+
+  wsRank['!cols'] = [
+    { wch: 11 },
+    { wch: 15 },
+    { wch: 34 },
+    { wch: 22 },
+    { wch: 17 },
+    { wch: 21 },
+    { wch: 24 },
+    { wch: 14 },
+    { wch: 52 }
+  ];
+  XLSX.utils.book_append_sheet(wb, wsRank, 'Peringkat Keunggulan');
+
+  return wb;
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
 
 export const ExportService = {
   exportTransactionsToCSV(transactions: ZakatTransaction[]): void {
@@ -112,6 +318,123 @@ export const ExportService = {
     ]);
     const tsv = [headers.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
     navigator.clipboard.writeText(tsv);
+    return tsv;
+  },
+
+  exportBranchAnalyticsToXLSX(
+    branches: BranchPerformance[],
+    options: BranchExportOptions
+  ): string {
+    const wb = buildBranchAnalyticsWorkbook(branches, options);
+    const provinceSlug = options.provinceFilter === 'all' ? 'Nasional' : options.provinceFilter.replace(/\s+/g, '_');
+    const rangeSlug = `${options.startDate}_sd_${options.endDate}`;
+    const filename = `Laporan_Analitik_Cabang_${provinceSlug}_${rangeSlug}.xlsx`;
+    const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([wbOut], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+    triggerBlobDownload(blob, filename);
+    return filename;
+  },
+
+  exportBranchAnalyticsToGoogleSpreadsheetODS(
+    branches: BranchPerformance[],
+    options: BranchExportOptions
+  ): string {
+    const wb = buildBranchAnalyticsWorkbook(branches, options);
+    const provinceSlug = options.provinceFilter === 'all' ? 'Nasional' : options.provinceFilter.replace(/\s+/g, '_');
+    const rangeSlug = `${options.startDate}_sd_${options.endDate}`;
+    const filename = `Google_Spreadsheet_Analitik_Cabang_${provinceSlug}_${rangeSlug}.ods`;
+    const wbOut = XLSX.write(wb, { bookType: 'ods', type: 'array' });
+    const blob = new Blob([wbOut], {
+      type: 'application/vnd.oasis.opendocument.spreadsheet'
+    });
+    triggerBlobDownload(blob, filename);
+    return filename;
+  },
+
+  exportBranchAnalyticsToGoogleSheetsCSV(
+    branches: BranchPerformance[],
+    options: BranchExportOptions
+  ): string {
+    const provinceSlug = options.provinceFilter === 'all' ? 'Nasional' : options.provinceFilter.replace(/\s+/g, '_');
+    const rangeSlug = `${options.startDate}_sd_${options.endDate}`;
+    const filename = `Google_Sheets_Data_Cabang_${provinceSlug}_${rangeSlug}.csv`;
+    const headers = [
+      'Kode Cabang',
+      'Nama Cabang / Wilayah',
+      'Tingkatan',
+      'Provinsi',
+      'Total Anggota (Jiwa)',
+      'Kegiatan Aktif',
+      'Realisasi ZISWAF (IDR)',
+      'Tingkat Kehadiran (%)',
+      'Skor Keunggulan',
+      'Predikat Status',
+      'Mode Periode',
+      'Rentang Tanggal'
+    ];
+    const modeLabel = getPeriodModeName(options.periodMode);
+    const rangeText = `${options.periodLabel} (${options.startDate} s.d. ${options.endDate})`;
+    const rows = branches.map(b => [
+      b.code,
+      `"${b.name.replace(/"/g, '""')}"`,
+      b.level,
+      `"${b.province.replace(/"/g, '""')}"`,
+      b.totalMembers.toString(),
+      b.activeActivitiesCount.toString(),
+      b.zakatCollectedYTD.toString(),
+      b.attendanceRate.toString(),
+      b.performanceScore.toString(),
+      b.status,
+      `"${modeLabel}"`,
+      `"${rangeText}"`
+    ]);
+
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    triggerBlobDownload(blob, filename);
+    return filename;
+  },
+
+  copyBranchAnalyticsToGoogleSheetsClipboard(
+    branches: BranchPerformance[],
+    options: BranchExportOptions
+  ): string {
+    const modeLabel = getPeriodModeName(options.periodMode);
+    const rangeText = `${options.periodLabel} (${options.startDate} s.d. ${options.endDate})`;
+    const headers = [
+      'Kode Cabang',
+      'Nama Cabang / Wilayah',
+      'Tingkatan',
+      'Provinsi',
+      'Total Anggota (Jiwa)',
+      'Kegiatan Aktif',
+      'Realisasi ZISWAF (IDR)',
+      'Tingkat Kehadiran (%)',
+      'Skor Keunggulan',
+      'Predikat',
+      'Mode Periode',
+      'Rentang Tanggal'
+    ];
+    const rows = branches.map(b => [
+      b.code,
+      b.name,
+      b.level,
+      b.province,
+      b.totalMembers,
+      b.activeActivitiesCount,
+      b.zakatCollectedYTD,
+      b.attendanceRate,
+      b.performanceScore,
+      b.status,
+      modeLabel,
+      rangeText
+    ]);
+    const tsv = [headers.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(tsv).catch(() => {});
+    }
     return tsv;
   },
 

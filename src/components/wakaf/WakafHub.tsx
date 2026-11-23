@@ -22,7 +22,8 @@ import {
   RefreshCw,
   QrCode,
   Calendar,
-  Lock
+  Lock,
+  LineChart
 } from 'lucide-react';
 import {
   CashWaqfProgram,
@@ -57,7 +58,7 @@ export const WakafHub: React.FC<WakafHubProps> = ({
   onNavigateTab,
   language
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'tunai' | 'produktif' | 'impact' | 'blockchain' | 'sertifikat'>('tunai');
+  const [activeSubTab, setActiveSubTab] = useState<'tunai' | 'produktif' | 'impact' | 'blockchain' | 'sertifikat' | 'forecast'>('tunai');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [selectedProgramForDonation, setSelectedProgramForDonation] = useState<CashWaqfProgram | null>(null);
@@ -168,6 +169,14 @@ export const WakafHub: React.FC<WakafHubProps> = ({
             </button>
 
             <button
+              onClick={() => setActiveSubTab('forecast')}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 border border-emerald-400/40 font-semibold text-xs transition-all cursor-pointer"
+            >
+              <LineChart className="w-3.5 h-3.5 text-emerald-300" />
+              <span>Simulasi & Ramalan 5-Th (D3.js)</span>
+            </button>
+
+            <button
               onClick={() => ExportService.exportWaqfTransactionsToCSV(blockchainTransactions)}
               className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-950/40 hover:bg-emerald-950/60 text-emerald-200 border border-emerald-700/40 font-medium text-xs transition-all"
             >
@@ -240,6 +249,7 @@ export const WakafHub: React.FC<WakafHubProps> = ({
             { id: 'tunai', label: 'Wakaf Tunai & CWLS', icon: Coins, count: programs.length },
             { id: 'produktif', label: 'Aset Wakaf Produktif', icon: Building2, count: productiveAssets.length },
             { id: 'impact', label: 'Waqf Impact Dashboard', icon: Activity, count: productiveAssets.length, isSpecial: true },
+            { id: 'forecast', label: 'Simulasi Proyeksi 5-Th', icon: LineChart, count: 5, isSpecial: true, specialLabel: 'D3.js Line' },
             { id: 'blockchain', label: 'Transparansi Blockchain', icon: Cpu, count: blockchainTransactions.length },
             { id: 'sertifikat', label: 'Akta Ikrar & Sertifikat Saya', icon: FileCheck, count: pledges.length },
           ].map(tab => {
@@ -263,7 +273,7 @@ export const WakafHub: React.FC<WakafHubProps> = ({
                 <span>{tab.label}</span>
                 {tab.isSpecial && (
                   <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold bg-amber-400 text-slate-950">
-                    D3.js
+                    {('specialLabel' in tab && tab.specialLabel) ? tab.specialLabel : 'D3.js'}
                   </span>
                 )}
                 <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
@@ -578,13 +588,14 @@ export const WakafHub: React.FC<WakafHubProps> = ({
         </div>
       )}
 
-      {/* Sub-Tab 3: Waqf Impact Dashboard (D3.js) */}
-      {activeSubTab === 'impact' && (
+      {/* Sub-Tab 3 & 4: Waqf Impact Dashboard & 5-Year Forecast Simulation (D3.js) */}
+      {(activeSubTab === 'impact' || activeSubTab === 'forecast') && (
         <WaqfImpactDashboard
           productiveAssets={productiveAssets}
           programs={programs}
           language={language}
           onSelectAsset={asset => setSelectedAssetDetail(asset)}
+          initialForecastFocus={activeSubTab === 'forecast'}
         />
       )}
 
