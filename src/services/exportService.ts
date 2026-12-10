@@ -9,6 +9,30 @@ import {
   ProductiveWaqfAsset,
   WaqfPledgeRecord
 } from '../types';
+import {
+  generateBranchAnalyticsSignedPDF,
+  BranchSignedPdfOptions,
+  BranchPdfSignatoryConfig
+} from './branchPdfService';
+import {
+  exportBranchSdgsMaqashidPDF,
+  exportBranchSdgsMaqashidXLSX
+} from './sdgsMaqashidReportService';
+import { buildIslamicityKaffahChapter } from './sdgsKaffahAnalysis';
+import {
+  BranchEsgAuditSummary,
+  exportBranchEsgAuditPDF,
+  exportBranchEsgAuditXLSX
+} from './esgMaqashidAuditService';
+import {
+  exportBranchAnalyticsToDOCX,
+  exportBranchAnalyticsToGoogleDocsHTML,
+  copyBranchAnalyticsToGoogleDocsClipboard
+} from './branchWordDocsService';
+import {
+  ExecutiveSummaryPdfOptions,
+  generateExecutiveSummarySignedPDF
+} from './executiveSummaryPdfService';
 
 export type BranchPeriodMode = 'weekly' | 'monthly' | 'yearly' | 'custom';
 
@@ -53,6 +77,9 @@ function buildBranchAnalyticsWorkbook(
   const avgAttendance = branches.length
     ? Number((branches.reduce((s, b) => s + b.attendanceRate, 0) / branches.length).toFixed(2))
     : 0;
+  const kaffahChapter = buildIslamicityKaffahChapter(branches, options);
+
+  const rowById = new Map(kaffahChapter.summary.branchRows.map(r => [r.branch.id, r]));
 
   // Sheet 1: Ringkasan Eksekutif & Metadata Administratif
   const summaryRows: (string | number)[][] = [
@@ -74,15 +101,26 @@ function buildBranchAnalyticsWorkbook(
     ['Total Realisasi Penghimpunan ZISWAF LAZISMU', totalZakat, 'IDR (Rupiah)'],
     ['Rerata Indeks Keunggulan Cabang', avgScore, 'Skor (Maks 100)'],
     ['Rerata Tingkat Kehadiran Kegiatan', avgAttendance, 'Persen (%)'],
+    ['Skor Keselarasan SDGs × Maqashid Syariah', kaffahChapter.summary.overallScore, kaffahChapter.summary.overallTier],
+    ['Indeks Tata Kelola Islamicity Kaffah', kaffahChapter.islamicityKaffahIndex, 'Skor (Maks 100)'],
+    ['Indeks Keberlanjutan SDGs', kaffahChapter.sdgSustainabilityIndex, 'Skor (Maks 100)'],
+    ['Cabang Selaras Tinggi (>=88)', `${kaffahChapter.highAlignmentBranchCount} / ${branches.length}`, `${kaffahChapter.highAlignmentPercentage}%`],
     [],
-    ['CATATAN ADMINISTRATIF', 'Penilaian cabang unggul diukur dari 4 pilar: Keaktifan Ranting, Akuntabilitas Dana LAZISMU, Frekuensi Pengajian Rutin, dan Jumlah Kader Baru.']
+    ['RINGKASAN METRIK 6 DIMENSI MAQASHID SYARIAH × GLOBAL SDGs', 'SKOR & CAPAIAN TERUKUR', 'STATUS'],
+    ...kaffahChapter.summary.dimensions.map(d => [
+      `${d.maqashidTitle} (${d.sdgCodes})`,
+      `${d.avgScore.toFixed(1)} · ${d.measurableMetric}`,
+      d.status,
+    ]),
+    [],
+    ['CATATAN ADMINISTRATIF', 'Penilaian cabang unggul diukur dari 4 pilar: Keaktifan Ranting, Akuntabilitas Dana LAZISMU, Frekuensi Pengajian Rutin, dan Jumlah Kader Baru, serta diaudit dengan kerangka keberlanjutan SDGs & Tata Kelola Islamicity Kaffah.']
   ];
 
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
-  wsSummary['!cols'] = [{ wch: 48 }, { wch: 36 }, { wch: 20 }];
+  wsSummary['!cols'] = [{ wch: 52 }, { wch: 38 }, { wch: 24 }];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan Eksekutif');
 
-  // Sheet 2: Data Rincian Kinerja Cabang
+  // Sheet 2: Data Rincian Kinerja Cabang (lengkap dengan metrik SDGs & Maqashid Syariah)
   const detailHeaders = [
     'No',
     'Kode Cabang',
@@ -94,22 +132,31 @@ function buildBranchAnalyticsWorkbook(
     'Realisasi ZISWAF (IDR)',
     'Tingkat Kehadiran (%)',
     'Skor Keunggulan',
-    'Predikat Status'
+    'Predikat Status',
+    'Skor SDGs-Maqashid',
+    'Skor Tata Kelola Islamicity',
+    'SDG Dominan'
   ];
 
-  const detailDataRows = branches.map((b, idx) => [
-    idx + 1,
-    b.code,
-    b.name,
-    b.level,
-    b.province,
-    b.totalMembers,
-    b.activeActivitiesCount,
-    b.zakatCollectedYTD,
-    b.attendanceRate,
-    b.performanceScore,
-    b.status
-  ]);
+  const detailDataRows = branches.map((b, idx) => {
+    const sdgRow = rowById.get(b.id);
+    return [
+      idx + 1,
+      b.code,
+      b.name,
+      b.level,
+      b.province,
+      b.totalMembers,
+      b.activeActivitiesCount,
+      b.zakatCollectedYTD,
+      b.attendanceRate,
+      b.performanceScore,
+      b.status,
+      sdgRow ? sdgRow.compositeScore : 0,
+      sdgRow ? sdgRow.governanceScore : 0,
+      sdgRow ? sdgRow.dominantSdg : '-'
+    ];
+  });
 
   const totalRow = [
     '',
@@ -122,11 +169,14 @@ function buildBranchAnalyticsWorkbook(
     totalZakat,
     avgAttendance,
     avgScore,
-    avgScore >= 92 ? 'Sangat Unggul' : 'Baik'
+    avgScore >= 92 ? 'Sangat Unggul' : 'Baik',
+    kaffahChapter.summary.overallScore,
+    kaffahChapter.islamicityKaffahIndex,
+    kaffahChapter.summary.strongestDimension.sdgCodes
   ];
 
   const wsDetail = XLSX.utils.aoa_to_sheet([
-    ['DATA RINCIAN ANALITIK KINERJA CABANG MUHAMMADIYAH'],
+    ['DATA RINCIAN ANALITIK KINERJA CABANG, SDGs & MAQASHID SYARIAH'],
     [`Periode: ${periodSummary} | Cakupan: ${scopeLabel} | Dicetak: ${printDate} WIB`],
     [],
     detailHeaders,
@@ -146,7 +196,10 @@ function buildBranchAnalyticsWorkbook(
     { wch: 24 },
     { wch: 20 },
     { wch: 16 },
-    { wch: 16 }
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 24 },
+    { wch: 26 }
   ];
   XLSX.utils.book_append_sheet(wb, wsDetail, 'Data Kinerja Cabang');
 
@@ -160,28 +213,35 @@ function buildBranchAnalyticsWorkbook(
     'Skor Keunggulan',
     'Tingkat Kehadiran (%)',
     'Realisasi ZISWAF (IDR)',
+    'Skor SDGs-Maqashid',
+    'SDG Dominan',
     'Predikat',
     'Rekomendasi Pembinaan Administratif'
   ];
 
-  const rankRows = sortedBranches.map((b, idx) => [
-    idx + 1,
-    b.code,
-    b.name,
-    b.province,
-    b.performanceScore,
-    b.attendanceRate,
-    b.zakatCollectedYTD,
-    b.status,
-    b.status === 'Unggul'
-      ? 'Pertahankan standar tata kelola & jadikan cabang percontohan nasional'
-      : b.status === 'Berkembang'
-      ? 'Tingkatkan konsistensi pelaporan Ranting & optimalisasi penghimpunan ZISWAF'
-      : 'Perlu pendampingan intensif PWM & konsolidasi struktur ranting'
-  ]);
+  const rankRows = sortedBranches.map((b, idx) => {
+    const sdgRow = rowById.get(b.id);
+    return [
+      idx + 1,
+      b.code,
+      b.name,
+      b.province,
+      b.performanceScore,
+      b.attendanceRate,
+      b.zakatCollectedYTD,
+      sdgRow ? sdgRow.compositeScore : 0,
+      sdgRow ? sdgRow.dominantSdg : '-',
+      b.status,
+      b.status === 'Unggul'
+        ? 'Pertahankan standar tata kelola & jadikan cabang percontohan nasional'
+        : b.status === 'Berkembang'
+        ? 'Tingkatkan konsistensi pelaporan Ranting & optimalisasi penghimpunan ZISWAF'
+        : 'Perlu pendampingan intensif PWM & konsolidasi struktur ranting'
+    ];
+  });
 
   const wsRank = XLSX.utils.aoa_to_sheet([
-    ['MATRIKS PERINGKAT KEUNGGULAN CABANG NASIONAL'],
+    ['MATRIKS PERINGKAT KEUNGGULAN CABANG & KESELARASAN SDGs NASIONAL'],
     [`Diurutkan berdasarkan Indeks Skor Keunggulan Tertinggi (${periodSummary})`],
     [],
     rankHeaders,
@@ -196,10 +256,64 @@ function buildBranchAnalyticsWorkbook(
     { wch: 17 },
     { wch: 21 },
     { wch: 24 },
+    { wch: 18 },
+    { wch: 26 },
     { wch: 14 },
     { wch: 52 }
   ];
   XLSX.utils.book_append_sheet(wb, wsRank, 'Peringkat Keunggulan');
+
+  // Sheet 4: Bab Khusus Analisis Keberlanjutan SDGs & Tata Kelola Islamicity Kaffah
+  const wsKaffah = XLSX.utils.aoa_to_sheet([
+    ['BAB KHUSUS: ANALISIS KEBERLANJUTAN SDGs & TATA KELOLA ISLAMICITY KAFFAH'],
+    [`Periode: ${periodSummary} | Cakupan Wilayah: ${scopeLabel} | Dicetak: ${printDate} WIB`],
+    [],
+    ['RINGKASAN EKSEKUTIF KEBERLANJUTAN & TATA KELOLA'],
+    ['Indeks Tata Kelola Islamicity Kaffah', kaffahChapter.islamicityKaffahIndex, kaffahChapter.governanceTierLabel],
+    ['Indeks Keberlanjutan SDGs', kaffahChapter.sdgSustainabilityIndex, `Terkuat: ${kaffahChapter.summary.strongestDimension.sdgCodes}`],
+    ['Cabang Selaras Tinggi (>=88)', `${kaffahChapter.highAlignmentBranchCount} dari ${branches.length} unit`, `${kaffahChapter.highAlignmentPercentage}%`],
+    ['Sintesis Analisis', kaffahChapter.executiveConclusion, ''],
+    [],
+    ['1. EVALUASI 4 PILAR TATA KELOLA ISLAMICITY KAFFAH × SDGs'],
+    ['Kode', 'Pilar Tata Kelola Kaffah', 'SDGs Terkait', 'Jangkar Maqashid', 'Skor', 'Predikat', 'Indikator Terukur', 'Temuan Keberlanjutan', 'Arahan Tata Kelola'],
+    ...kaffahChapter.pillars.map(p => [
+      p.code,
+      p.pillarName,
+      p.sdgAlignment,
+      p.maqashidAnchor,
+      p.score,
+      p.rating,
+      p.keyIndicator,
+      p.analyticalFinding,
+      p.strategicDirective,
+    ]),
+    [],
+    ['2. MATRIKS 6 DIMENSI MAQASHID SYARIAH × GLOBAL SDGs'],
+    ['Dimensi Maqashid Syariah', 'Pemetaan SDGs', 'Fokus Strategis', 'Capaian Terukur', 'Skor', 'Status'],
+    ...kaffahChapter.summary.dimensions.map(d => [
+      d.maqashidTitle,
+      d.sdgCodes,
+      d.pillarFocus,
+      d.measurableMetric,
+      d.avgScore,
+      d.status,
+    ]),
+    [],
+    ['3. PRIORITAS TINDAK LANJUT TATA KELOLA & KEBERLANJUTAN'],
+    ...kaffahChapter.actionPriorities.map((act, idx) => [`Prioritas ${idx + 1}`, act]),
+  ]);
+  wsKaffah['!cols'] = [
+    { wch: 24 },
+    { wch: 38 },
+    { wch: 24 },
+    { wch: 24 },
+    { wch: 12 },
+    { wch: 22 },
+    { wch: 30 },
+    { wch: 46 },
+    { wch: 48 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsKaffah, 'Bab SDGs & Tata Kelola');
 
   return wb;
 }
@@ -360,6 +474,8 @@ export const ExportService = {
     const provinceSlug = options.provinceFilter === 'all' ? 'Nasional' : options.provinceFilter.replace(/\s+/g, '_');
     const rangeSlug = `${options.startDate}_sd_${options.endDate}`;
     const filename = `Google_Sheets_Data_Cabang_${provinceSlug}_${rangeSlug}.csv`;
+    const kaffahChapter = buildIslamicityKaffahChapter(branches, options);
+    const rowById = new Map(kaffahChapter.summary.branchRows.map(r => [r.branch.id, r]));
     const headers = [
       'Kode Cabang',
       'Nama Cabang / Wilayah',
@@ -371,25 +487,34 @@ export const ExportService = {
       'Tingkat Kehadiran (%)',
       'Skor Keunggulan',
       'Predikat Status',
+      'Skor SDGs-Maqashid',
+      'Skor Tata Kelola Islamicity',
+      'SDG Dominan',
       'Mode Periode',
       'Rentang Tanggal'
     ];
     const modeLabel = getPeriodModeName(options.periodMode);
     const rangeText = `${options.periodLabel} (${options.startDate} s.d. ${options.endDate})`;
-    const rows = branches.map(b => [
-      b.code,
-      `"${b.name.replace(/"/g, '""')}"`,
-      b.level,
-      `"${b.province.replace(/"/g, '""')}"`,
-      b.totalMembers.toString(),
-      b.activeActivitiesCount.toString(),
-      b.zakatCollectedYTD.toString(),
-      b.attendanceRate.toString(),
-      b.performanceScore.toString(),
-      b.status,
-      `"${modeLabel}"`,
-      `"${rangeText}"`
-    ]);
+    const rows = branches.map(b => {
+      const sdgRow = rowById.get(b.id);
+      return [
+        b.code,
+        `"${b.name.replace(/"/g, '""')}"`,
+        b.level,
+        `"${b.province.replace(/"/g, '""')}"`,
+        b.totalMembers.toString(),
+        b.activeActivitiesCount.toString(),
+        b.zakatCollectedYTD.toString(),
+        b.attendanceRate.toString(),
+        b.performanceScore.toString(),
+        b.status,
+        sdgRow ? sdgRow.compositeScore.toFixed(1) : '-',
+        sdgRow ? sdgRow.governanceScore.toFixed(1) : '-',
+        `"${sdgRow ? sdgRow.dominantSdg : '-'}"`,
+        `"${modeLabel}"`,
+        `"${rangeText}"`
+      ];
+    });
 
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -403,6 +528,8 @@ export const ExportService = {
   ): string {
     const modeLabel = getPeriodModeName(options.periodMode);
     const rangeText = `${options.periodLabel} (${options.startDate} s.d. ${options.endDate})`;
+    const kaffahChapter = buildIslamicityKaffahChapter(branches, options);
+    const rowById = new Map(kaffahChapter.summary.branchRows.map(r => [r.branch.id, r]));
     const headers = [
       'Kode Cabang',
       'Nama Cabang / Wilayah',
@@ -414,28 +541,89 @@ export const ExportService = {
       'Tingkat Kehadiran (%)',
       'Skor Keunggulan',
       'Predikat',
+      'Skor SDGs-Maqashid',
+      'Skor Tata Kelola Islamicity',
+      'SDG Dominan',
       'Mode Periode',
       'Rentang Tanggal'
     ];
-    const rows = branches.map(b => [
-      b.code,
-      b.name,
-      b.level,
-      b.province,
-      b.totalMembers,
-      b.activeActivitiesCount,
-      b.zakatCollectedYTD,
-      b.attendanceRate,
-      b.performanceScore,
-      b.status,
-      modeLabel,
-      rangeText
-    ]);
+    const rows = branches.map(b => {
+      const sdgRow = rowById.get(b.id);
+      return [
+        b.code,
+        b.name,
+        b.level,
+        b.province,
+        b.totalMembers,
+        b.activeActivitiesCount,
+        b.zakatCollectedYTD,
+        b.attendanceRate,
+        b.performanceScore,
+        b.status,
+        sdgRow ? sdgRow.compositeScore.toFixed(1) : '-',
+        sdgRow ? sdgRow.governanceScore.toFixed(1) : '-',
+        sdgRow ? sdgRow.dominantSdg : '-',
+        modeLabel,
+        rangeText
+      ];
+    });
     const tsv = [headers.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(tsv).catch(() => {});
     }
     return tsv;
+  },
+
+  exportBranchAnalyticsToSignedPDF(options: BranchSignedPdfOptions): string {
+    return generateBranchAnalyticsSignedPDF(options);
+  },
+
+  exportBranchAnalyticsToDOCX(options: BranchSignedPdfOptions): Promise<string> {
+    return exportBranchAnalyticsToDOCX(options);
+  },
+
+  exportBranchAnalyticsToGoogleDocsHTML(options: BranchSignedPdfOptions): string {
+    return exportBranchAnalyticsToGoogleDocsHTML(options);
+  },
+
+  copyBranchAnalyticsToGoogleDocsClipboard(options: BranchSignedPdfOptions): Promise<void> {
+    return copyBranchAnalyticsToGoogleDocsClipboard(options);
+  },
+
+  exportBranchSdgsMaqashidPDF(params: {
+    branches: BranchPerformance[];
+    exportOptions: BranchExportOptions;
+    signatory?: Partial<BranchPdfSignatoryConfig>;
+  }): string {
+    return exportBranchSdgsMaqashidPDF(params);
+  },
+
+  exportBranchSdgsMaqashidXLSX(params: {
+    branches: BranchPerformance[];
+    exportOptions: BranchExportOptions;
+  }): string {
+    return exportBranchSdgsMaqashidXLSX(params);
+  },
+
+  exportBranchEsgAuditPDF(params: {
+    selectedAudit: BranchEsgAuditSummary;
+    allAudits: BranchEsgAuditSummary[];
+    exportOptions: BranchExportOptions;
+    signatory?: Partial<BranchPdfSignatoryConfig>;
+  }): string {
+    return exportBranchEsgAuditPDF(params);
+  },
+
+  exportBranchEsgAuditXLSX(params: {
+    selectedAudit: BranchEsgAuditSummary;
+    allAudits: BranchEsgAuditSummary[];
+    exportOptions: BranchExportOptions;
+  }): string {
+    return exportBranchEsgAuditXLSX(params);
+  },
+
+  exportExecutiveSummaryPDF(options: ExecutiveSummaryPdfOptions = {}): string {
+    return generateExecutiveSummarySignedPDF(options);
   },
 
   printReceiptPDF(trx: ZakatTransaction): void {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Users,
   Coins,
@@ -15,13 +15,25 @@ import {
   HeartHandshake,
   MapPin,
   LocateFixed,
-  Loader2
+  Loader2,
+  Sparkles,
+  FileCheck2,
+  CheckCircle2,
+  X
 } from 'lucide-react';
-import { ZakatTransaction, UserProfile, IslamicEvent, Language } from '../../types';
+import {
+  ZakatTransaction,
+  UserProfile,
+  IslamicEvent,
+  Language,
+  CashWaqfProgram,
+  ProductiveWaqfAsset
+} from '../../types';
 import { translations } from '../../services/i18n';
 import { ExportService } from '../../services/exportService';
 import { INDONESIAN_CITY_PRESETS } from '../../services/prayerTimeService';
 import { GpsPrayerLocation, useRealTimePrayer } from '../../hooks/useRealTimePrayer';
+import { ExecutiveSummaryPdfModal } from './ExecutiveSummaryPdfModal';
 
 interface OverviewDashboardProps {
   transactions: ZakatTransaction[];
@@ -37,6 +49,8 @@ interface OverviewDashboardProps {
   onOpenPaymentModal: () => void;
   onNavigateTab: (tab: string) => void;
   onPrintReceipt: (trx: ZakatTransaction) => void;
+  cashWaqfPrograms?: CashWaqfProgram[];
+  productiveWaqfAssets?: ProductiveWaqfAsset[];
 }
 
 export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
@@ -53,15 +67,38 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   onOpenPaymentModal,
   onNavigateTab,
   onPrintReceipt,
+  cashWaqfPrograms,
+  productiveWaqfAssets,
 }) => {
   const t = translations[language];
   const prayerSnapshot = useRealTimePrayer(selectedPrayerCityId, gpsPrayerLocation);
   const activePrayerItem = prayerSnapshot.items.find(i => i.key === prayerSnapshot.activeKey);
+  const [isExecPdfOpen, setIsExecPdfOpen] = useState<boolean>(false);
+  const [execToast, setExecToast] = useState<string | null>(null);
+
+  const handleExecDownloaded = (filename: string) => {
+    setExecToast(`Laporan Ringkasan Eksekutif (.pdf) bertanda tangan digital Ketua & stempel resmi diunduh: ${filename}`);
+    setTimeout(() => setExecToast(null), 4500);
+  };
 
   const totalZakatAmount = transactions.reduce((acc, curr) => acc + curr.amount, 586240000000);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 relative">
+      {execToast && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 dark:bg-emerald-950 text-white border border-emerald-500/50 shadow-2xl text-xs font-medium max-w-md">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{execToast}</span>
+          <button
+            type="button"
+            onClick={() => setExecToast(null)}
+            className="text-slate-400 hover:text-white ml-1 cursor-pointer"
+            aria-label="Tutup notifikasi"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       
       {/* Hero Banner with Islamic Cultural Architecture */}
       <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xs">
@@ -81,12 +118,23 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
           <p className="text-sm text-slate-200 mt-2 max-w-xl hidden sm:block">
             Integrasi satu pintu layanan dakwah pencerahan, kalkulasi & transparansi zakat LAZISMU, serta sistem informasi manajemen anggota berbasis cloud terenkripsi.
           </p>
-          <div className="flex flex-wrap items-center gap-3 mt-4 text-xs">
-            <span className="text-emerald-300 font-semibold">{t.common.realtime}</span>
-            <span aria-hidden="true" className="text-slate-400">·</span>
-            <span className="text-slate-300">{t.common.encrypted}</span>
-            <span aria-hidden="true" className="text-slate-400">·</span>
-            <span className="text-slate-300">ISO 27001 Cloud Verified</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-4 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-emerald-300 font-semibold">{t.common.realtime}</span>
+              <span aria-hidden="true" className="text-slate-400">·</span>
+              <span className="text-slate-300">{t.common.encrypted}</span>
+              <span aria-hidden="true" className="text-slate-400">·</span>
+              <span className="text-slate-300">ISO 27001 Cloud Verified</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsExecPdfOpen(true)}
+              className="px-3.5 py-2 bg-white/95 hover:bg-white text-emerald-900 font-bold text-xs rounded-lg shadow-sm transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileCheck2 className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Ekspor Ringkasan Eksekutif (PDF · TTE Ketua)</span>
+            </button>
           </div>
         </div>
       </div>
@@ -340,10 +388,11 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                   Ikuti Kajian & Beri Pertanyaan
                 </button>
                 <button
-                  onClick={() => onNavigateTab('consultation')}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-lg transition-colors"
+                  onClick={() => onNavigateTab('tarjihAi')}
+                  className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5"
                 >
-                  Tanya Fatwa ke Majelis Tarjih
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Tanya Fatwa ke Asisten AI Tarjih</span>
                 </button>
               </div>
             </div>
@@ -471,6 +520,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
             </button>
 
             <button
+              onClick={() => onNavigateTab('tarjihAi')}
+              className="w-full p-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-semibold text-xs transition-colors flex items-center justify-between"
+            >
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                <span>Asisten AI Fiqih & Fatwa Tarjih</span>
+              </div>
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+
+            <button
               onClick={() => onNavigateTab('consultation')}
               className="w-full p-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg font-semibold text-xs transition-colors flex items-center justify-between"
             >
@@ -490,6 +550,18 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                 <span>Relawan Kemanusiaan (MDMC & Lazismu)</span>
               </div>
               <ArrowUpRight className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsExecPdfOpen(true)}
+              className="w-full p-3 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 rounded-lg font-semibold text-xs transition-colors flex items-center justify-between cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <FileCheck2 className="w-4 h-4 text-emerald-600" />
+                <span>Ekspor Ringkasan Eksekutif (PDF)</span>
+              </div>
+              <Download className="w-4 h-4" />
             </button>
           </div>
 
@@ -532,6 +604,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         </div>
 
       </div>
+
+      <ExecutiveSummaryPdfModal
+        isOpen={isExecPdfOpen}
+        onClose={() => setIsExecPdfOpen(false)}
+        transactions={transactions}
+        members={members}
+        events={events}
+        cashWaqfPrograms={cashWaqfPrograms}
+        productiveWaqfAssets={productiveWaqfAssets}
+        onDownloaded={handleExecDownloaded}
+      />
 
     </div>
   );

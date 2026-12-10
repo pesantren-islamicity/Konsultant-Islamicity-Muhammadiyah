@@ -24,20 +24,26 @@ import {
   X,
   Lock,
   Download,
-  Share2
+  Share2,
+  Leaf,
+  Sparkles
 } from 'lucide-react';
 import {
   ConsultantExpert,
   ConsultationBooking,
+  ConsultationQuestion,
   StrategicKnowledgeItem,
   Language
 } from '../../types';
+import { SdgsMaqashidBlueprint } from './SdgsMaqashidBlueprint';
+import { TarjihAiAssistant } from '../dakwah/TarjihAiAssistant';
 
 interface GlobalConsultantHubProps {
   experts: ConsultantExpert[];
   bookings: ConsultationBooking[];
   knowledgeItems: StrategicKnowledgeItem[];
   onAddBooking: (booking: ConsultationBooking) => void;
+  onAddConsultation?: (q: ConsultationQuestion) => void;
   language: Language;
 }
 
@@ -46,9 +52,10 @@ export const GlobalConsultantHub: React.FC<GlobalConsultantHubProps> = ({
   bookings,
   knowledgeItems,
   onAddBooking,
+  onAddConsultation,
   language,
 }) => {
-  const [activeTab, setActiveTab] = useState<'pillars' | 'booking' | 'strategy' | 'knowledge'>('pillars');
+  const [activeTab, setActiveTab] = useState<'pillars' | 'tarjihAi' | 'sdgs' | 'booking' | 'strategy' | 'knowledge'>('pillars');
   const [selectedPillar, setSelectedPillar] = useState<string>('all');
   const [bookingModalExpert, setBookingModalExpert] = useState<ConsultantExpert | null>(null);
 
@@ -236,6 +243,30 @@ export const GlobalConsultantHub: React.FC<GlobalConsultantHubProps> = ({
         </button>
 
         <button
+          onClick={() => setActiveTab('tarjihAi')}
+          className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'tarjihAi'
+              ? 'bg-emerald-700 text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>Asisten AI Fiqih & Tarjih</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('sdgs')}
+          className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            activeTab === 'sdgs'
+              ? 'bg-emerald-700 text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Leaf className="w-4 h-4" />
+          <span>Peta Strategis SDGs & Maqashid</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('booking')}
           className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'booking'
@@ -271,6 +302,24 @@ export const GlobalConsultantHub: React.FC<GlobalConsultantHubProps> = ({
           <span>Manajemen Pengetahuan & Publikasi ({knowledgeItems.length})</span>
         </button>
       </div>
+
+      {/* Tab: Asisten AI Fiqih Kontemporer & Fatwa Tarjih */}
+      {activeTab === 'tarjihAi' && (
+        <TarjihAiAssistant
+          language={language}
+          onSaveToArchive={onAddConsultation}
+        />
+      )}
+
+      {/* Tab: SDGs & Maqashid Syariah Strategic Blueprint */}
+      {activeTab === 'sdgs' && (
+        <SdgsMaqashidBlueprint
+          onBookConsultation={topic => {
+            setTopicSummary(topic);
+            setBookingModalExpert(experts[0] || null);
+          }}
+        />
+      )}
 
       {/* Tab 1: 5 Pillars / Best Practices Breakdown */}
       {activeTab === 'pillars' && (

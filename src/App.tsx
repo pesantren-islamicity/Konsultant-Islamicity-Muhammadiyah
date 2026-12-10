@@ -106,6 +106,19 @@ export default function App() {
 
   // Tab state
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [dakwahSubTab, setDakwahSubTab] = useState<'kajian' | 'consultation'>('kajian');
+
+  const handleNavigateTab = (tab: string) => {
+    if (tab === 'tarjihAi') {
+      setDakwahSubTab('consultation');
+      setCurrentTab('dakwah');
+      return;
+    }
+    if (tab === 'dakwah') {
+      setDakwahSubTab('kajian');
+    }
+    setCurrentTab(tab);
+  };
 
   // Application Data States
   const [transactions, setTransactions] = useState<ZakatTransaction[]>(() => StorageService.getZakatTransactions());
@@ -383,8 +396,10 @@ export default function App() {
             onDetectPrayerGps={handleDetectPrayerGps}
             language={language}
             onOpenPaymentModal={() => handleOpenPayment()}
-            onNavigateTab={setCurrentTab}
+            onNavigateTab={handleNavigateTab}
             onPrintReceipt={ExportService.printReceiptPDF}
+            cashWaqfPrograms={cashWaqfPrograms}
+            productiveWaqfAssets={productiveWaqfAssets}
           />
         )}
 
@@ -394,6 +409,7 @@ export default function App() {
             consultations={consultations}
             onAddConsultation={handleAddConsultation}
             language={language}
+            initialSubTab={dakwahSubTab}
           />
         )}
 
@@ -463,6 +479,7 @@ export default function App() {
             bookings={consultationBookings}
             knowledgeItems={strategicKnowledge}
             onAddBooking={handleCreateConsultationBooking}
+            onAddConsultation={handleAddConsultation}
             language={language}
           />
         )}

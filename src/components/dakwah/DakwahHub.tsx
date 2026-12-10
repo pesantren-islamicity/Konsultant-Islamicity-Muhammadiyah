@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Tv,
   Play,
@@ -13,16 +13,19 @@ import {
   Share2,
   Bookmark,
   Send,
-  UserCheck
+  UserCheck,
+  Check
 } from 'lucide-react';
 import { DakwahItem, ConsultationQuestion, Language } from '../../types';
 import { translations } from '../../services/i18n';
+import { TarjihAiAssistant } from './TarjihAiAssistant';
 
 interface DakwahHubProps {
   dakwahList: DakwahItem[];
   consultations: ConsultationQuestion[];
   onAddConsultation: (q: ConsultationQuestion) => void;
   language: Language;
+  initialSubTab?: 'kajian' | 'consultation';
 }
 
 export const DakwahHub: React.FC<DakwahHubProps> = ({
@@ -30,9 +33,15 @@ export const DakwahHub: React.FC<DakwahHubProps> = ({
   consultations,
   onAddConsultation,
   language,
+  initialSubTab = 'kajian',
 }) => {
   const t = translations[language];
-  const [activeTab, setActiveTab] = useState<'kajian' | 'consultation'>('kajian');
+  const [activeTab, setActiveTab] = useState<'kajian' | 'consultation'>(initialSubTab);
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
+
+  useEffect(() => {
+    setActiveTab(initialSubTab);
+  }, [initialSubTab]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   
@@ -101,13 +110,14 @@ export const DakwahHub: React.FC<DakwahHubProps> = ({
           </button>
           <button
             onClick={() => setActiveTab('consultation')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 ${
               activeTab === 'consultation'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
             }`}
           >
-            Konsultan Syariah & Fatwa
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>Konsultan Syariah & AI Tarjih</span>
           </button>
         </div>
       </div>
@@ -218,11 +228,24 @@ export const DakwahHub: React.FC<DakwahHubProps> = ({
                 <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
                   <span>Tanggal: {activeVideo.date}</span>
                   <button
-                    onClick={() => alert('Tautan kajian telah disalin')}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.href).catch(() => {});
+                      setShareCopied(true);
+                      setTimeout(() => setShareCopied(false), 2000);
+                    }}
                     className="flex items-center gap-1 hover:text-white transition-colors"
                   >
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>Bagikan</span>
+                    {shareCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-300">Tautan Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Bagikan</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -342,6 +365,12 @@ export const DakwahHub: React.FC<DakwahHubProps> = ({
               <span>{t.dakwah.askNewQuestion}</span>
             </button>
           </div>
+
+          {/* Asisten AI Fiqih Kontemporer & Fatwa Tarjih berbasis Gemini */}
+          <TarjihAiAssistant
+            language={language}
+            onSaveToArchive={onAddConsultation}
+          />
 
           {/* List of Consultations */}
           <div className="space-y-4">
