@@ -22,7 +22,8 @@ import {
   FileCheck2,
   ShieldCheck,
   Stamp,
-  Leaf
+  Leaf,
+  Building2
 } from 'lucide-react';
 import { BranchPerformance, Language } from '../../types';
 import { branchPerformanceData } from '../../data/mockData';
@@ -36,9 +37,11 @@ import {
 import { buildIslamicityKaffahChapter } from '../../services/sdgsKaffahAnalysis';
 import { EsgMaqashidAuditPanel } from './EsgMaqashidAuditPanel';
 import { SdgsIslamicityTrendChart } from './SdgsIslamicityTrendChart';
+import { IslamicityCityIndex } from './IslamicityCityIndex';
 
 interface BranchAnalyticsProps {
   language: Language;
+  initialView?: 'pwm' | 'city_ipi';
 }
 
 const MONTH_NAMES_ID = [
@@ -114,7 +117,7 @@ function shiftMonthStr(monthStr: string, deltaMonths: number): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 }
 
-export const BranchAnalytics: React.FC<BranchAnalyticsProps> = ({ language }) => {
+export const BranchAnalytics: React.FC<BranchAnalyticsProps> = ({ language, initialView = 'pwm' }) => {
   const t = translations[language];
   const [selectedProvince, setSelectedProvince] = useState<string>('all');
 
@@ -132,6 +135,7 @@ export const BranchAnalytics: React.FC<BranchAnalyticsProps> = ({ language }) =>
   const [compareViewMode, setCompareViewMode] = useState<'chart' | 'table'>('chart');
   const [hoveredMetricKey, setHoveredMetricKey] = useState<string | null>(null);
   const [hoveredBarSide, setHoveredBarSide] = useState<'A' | 'B' | null>(null);
+  const [analyticsView, setAnalyticsView] = useState<'pwm' | 'city_ipi'>(initialView);
   const [activeChartBranchId, setActiveChartBranchId] = useState<string | null>(null);
   const [pinnedChartBranchId, setPinnedChartBranchId] = useState<string | null>(null);
   const [donutMetricMode, setDonutMetricMode] = useState<'zakat' | 'members' | 'activities'>('zakat');
@@ -764,6 +768,45 @@ export const BranchAnalytics: React.FC<BranchAnalyticsProps> = ({ language }) =>
         </div>
       )}
       
+      {/* Top-Level Module Switcher: PWM Analytics vs City & District IPI */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xs">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setAnalyticsView('pwm')}
+            className={`flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer flex-1 sm:flex-initial ${
+              analyticsView === 'pwm'
+                ? 'bg-emerald-700 text-white shadow-xs dark:bg-emerald-600'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Analitik Wilayah (PWM)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAnalyticsView('city_ipi')}
+            className={`flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer flex-1 sm:flex-initial ${
+              analyticsView === 'city_ipi'
+                ? 'bg-emerald-700 text-white shadow-xs dark:bg-emerald-600'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>Islamicity Index Kota &amp; Kecamatan</span>
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 px-2">
+          {analyticsView === 'city_ipi'
+            ? 'SematangBorangCity, Kota Palembang, Kota Pagar Alam & Wilayah Nusantara'
+            : 'Pantau performa cabang, SDGs & ekspor laporan resmi bertanda tangan'}
+        </p>
+      </div>
+
+      {analyticsView === 'city_ipi' ? (
+        <IslamicityCityIndex onToast={showToast} />
+      ) : (
+        <>
       {/* Header Title & Primary Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
@@ -2909,6 +2952,8 @@ export const BranchAnalytics: React.FC<BranchAnalyticsProps> = ({ language }) =>
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
 
     </div>
