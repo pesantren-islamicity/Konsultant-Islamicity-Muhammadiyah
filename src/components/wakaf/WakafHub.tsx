@@ -23,7 +23,8 @@ import {
   QrCode,
   Calendar,
   Lock,
-  LineChart
+  LineChart,
+  ClipboardCheck
 } from 'lucide-react';
 import {
   CashWaqfProgram,
@@ -31,10 +32,13 @@ import {
   WaqfBlockchainTransaction,
   WaqfBlockchainBlock,
   WaqfPledgeRecord,
+  WaqfDevelopmentProject,
   Language
 } from '../../types';
 import { WaqfDonationModal } from './WaqfDonationModal';
 import { WaqfImpactDashboard } from './WaqfImpactDashboard';
+import { AssetDevelopmentTracker } from './AssetDevelopmentTracker';
+import { StorageService } from '../../services/storage';
 import { ExportService } from '../../services/exportService';
 
 interface WakafHubProps {
@@ -58,12 +62,28 @@ export const WakafHub: React.FC<WakafHubProps> = ({
   onNavigateTab,
   language
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'tunai' | 'produktif' | 'impact' | 'blockchain' | 'sertifikat' | 'forecast'>('tunai');
+  const [activeSubTab, setActiveSubTab] = useState<'tunai' | 'produktif' | 'progres' | 'impact' | 'blockchain' | 'sertifikat' | 'forecast'>('tunai');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [selectedProgramForDonation, setSelectedProgramForDonation] = useState<CashWaqfProgram | null>(null);
   const [selectedTxDetail, setSelectedTxDetail] = useState<WaqfBlockchainTransaction | null>(null);
   const [selectedAssetDetail, setSelectedAssetDetail] = useState<ProductiveWaqfAsset | null>(null);
+  const [devProjects, setDevProjects] = useState<WaqfDevelopmentProject[]>(() =>
+    StorageService.getWaqfDevelopmentProjects()
+  );
+  const [devToast, setDevToast] = useState<{ title: string; body: string } | null>(null);
+
+  const handleDevProjectsChange = (updated: WaqfDevelopmentProject[]) => {
+    setDevProjects(updated);
+    StorageService.saveWaqfDevelopmentProjects(updated);
+  };
+
+  const handleDevNotify = (title: string, body: string) => {
+    setDevToast({ title, body });
+    window.setTimeout(() => {
+      setDevToast(curr => (curr?.title === title && curr?.body === body ? null : curr));
+    }, 3200);
+  };
 
   // Cash Waqf Linked Sukuk (CWLS) Calculator State
   const [cwlsNominal, setCwlsNominal] = useState<number>(5000000);
@@ -169,6 +189,14 @@ export const WakafHub: React.FC<WakafHubProps> = ({
             </button>
 
             <button
+              onClick={() => setActiveSubTab('progres')}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 border border-emerald-400/40 font-semibold text-xs transition-all cursor-pointer"
+            >
+              <ClipboardCheck className="w-3.5 h-3.5 text-emerald-300" />
+              <span>Progres RS & Klinik</span>
+            </button>
+
+            <button
               onClick={() => setActiveSubTab('forecast')}
               className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 border border-emerald-400/40 font-semibold text-xs transition-all cursor-pointer"
             >
@@ -248,6 +276,7 @@ export const WakafHub: React.FC<WakafHubProps> = ({
           {[
             { id: 'tunai', label: 'Wakaf Tunai & CWLS', icon: Coins, count: programs.length },
             { id: 'produktif', label: 'Aset Wakaf Produktif', icon: Building2, count: productiveAssets.length },
+            { id: 'progres', label: 'Progres RS & Klinik', icon: ClipboardCheck, count: devProjects.length },
             { id: 'impact', label: 'Waqf Impact Dashboard', icon: Activity, count: productiveAssets.length, isSpecial: true },
             { id: 'forecast', label: 'Simulasi Proyeksi 5-Th', icon: LineChart, count: 5, isSpecial: true, specialLabel: 'D3.js Line' },
             { id: 'blockchain', label: 'Transparansi Blockchain', icon: Cpu, count: blockchainTransactions.length },
@@ -286,22 +315,24 @@ export const WakafHub: React.FC<WakafHubProps> = ({
           })}
         </div>
 
-        {/* Global Search Bar within WakafHub */}
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder={
-              activeSubTab === 'tunai' ? 'Cari program wakaf uang...' :
-              activeSubTab === 'produktif' ? 'Cari aset RS PKU, kampus...' :
-              activeSubTab === 'impact' ? 'Eksplorasi visualisasi dampak...' :
-              'Cari TxHash, wakif, block...'
-            }
-            className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
-          />
-        </div>
+        {/* Global Search Bar within WakafHub (hidden on progres tab which has its own toolbar) */}
+        {activeSubTab !== 'progres' && (
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder={
+                activeSubTab === 'tunai' ? 'Cari program wakaf uang...' :
+                activeSubTab === 'produktif' ? 'Cari aset RS PKU, kampus...' :
+                activeSubTab === 'impact' ? 'Eksplorasi visualisasi dampak...' :
+                'Cari TxHash, wakif, block...'
+              }
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+            />
+          </div>
+        )}
       </div>
 
       {/* Sub-Tab 1: Wakaf Tunai & CWLS */}
@@ -499,8 +530,16 @@ export const WakafHub: React.FC<WakafHubProps> = ({
 
             <div className="flex items-center gap-2">
               <button
+                type="button"
+                onClick={() => setActiveSubTab('progres')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>Pantau Progres RS & Klinik</span>
+              </button>
+              <button
                 onClick={() => ExportService.exportProductiveWaqfAssetsToCSV(productiveAssets)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Ekspor Portofolio Aset (CSV)</span>
@@ -586,6 +625,16 @@ export const WakafHub: React.FC<WakafHubProps> = ({
             ))}
           </div>
         </div>
+      )}
+
+      {/* Sub-Tab: Progres Pengembangan Aset Wakaf Produktif (RS PKU & Klinik) */}
+      {activeSubTab === 'progres' && (
+        <AssetDevelopmentTracker
+          projects={devProjects}
+          onProjectsChange={handleDevProjectsChange}
+          onNotify={handleDevNotify}
+          language={language}
+        />
       )}
 
       {/* Sub-Tab 3 & 4: Waqf Impact Dashboard & 5-Year Forecast Simulation (D3.js) */}
@@ -996,6 +1045,16 @@ export const WakafHub: React.FC<WakafHubProps> = ({
               Tutup Rincian Aset
             </button>
           </div>
+        </div>
+      )}
+
+      {devToast && (
+        <div
+          role="status"
+          className="fixed bottom-5 start-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-slate-900 dark:bg-emerald-950 text-white border border-slate-700 dark:border-emerald-700 shadow-xl space-y-0.5"
+        >
+          <div className="text-xs font-bold">{devToast.title}</div>
+          <div className="text-[11px] text-slate-300 dark:text-emerald-200">{devToast.body}</div>
         </div>
       )}
 

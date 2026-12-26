@@ -305,4 +305,54 @@ export interface WaqfPledgeRecord {
   aiwDocumentHash: string;
 }
 
+export type WaqfDevelopmentStage =
+  | 'perencanaan'
+  | 'perizinan'
+  | 'konstruksi'
+  | 'pengadaan_alat'
+  | 'operasional';
 
+export type WaqfAssetDevCategory =
+  | 'Rumah Sakit PKU'
+  | 'Klinik Pratama/Utama'
+  | 'Pendidikan & Pesantren'
+  | 'Agribisnis & Ritel';
+
+export interface WaqfDevelopmentMilestone {
+  id: string;
+  title: string;
+  phase: WaqfDevelopmentStage;
+  targetDate: string;
+  completed: boolean;
+  completedDate?: string;
+  owner: string;
+  notes?: string;
+}
+
+export interface WaqfDevelopmentLog {
+  id: string;
+  date: string;
+  author: string;
+  summary: string;
+}
+
+export interface WaqfDevelopmentProject {
+  id: string;
+  code: string;
+  name: string;
+  category: WaqfAssetDevCategory;
+  region: 'Sumatera' | 'Jawa & DIY' | 'Kalimantan' | 'Sulawesi' | 'Papua & Timur';
+  pwm: string;
+  city: string;
+  stage: WaqfDevelopmentStage;
+  progressPct: number;
+  budgetTotal: number;
+  budgetRealized: number;
+  targetCompletion: string;
+  startedAt: string;
+  picName: string;
+  capacitySummary: string;
+  beneficiariesTarget: number;
+  milestones: WaqfDevelopmentMilestone[];
+  logs: WaqfDevelopmentLog[];
+}

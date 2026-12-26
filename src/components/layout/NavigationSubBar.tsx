@@ -9,7 +9,8 @@ import {
   Calendar,
   MessageSquareText,
   ShieldAlert,
-  Code
+  Code,
+  Sparkles
 } from 'lucide-react';
 import { Language } from '../../types';
 import { translations } from '../../services/i18n';
@@ -18,12 +19,20 @@ interface NavigationSubBarProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
   language: Language;
+  onOpenAssistant?: () => void;
 }
+
+const ASSISTANT_LABEL: Record<Language, string> = {
+  id: 'Asisten AI',
+  en: 'AI Assistant',
+  ar: 'المساعد الذكي',
+};
 
 export const NavigationSubBar: React.FC<NavigationSubBarProps> = ({
   currentTab,
   onSelectTab,
   language,
+  onOpenAssistant,
 }) => {
   const t = translations[language];
 
@@ -61,6 +70,17 @@ export const NavigationSubBar: React.FC<NavigationSubBarProps> = ({
             </button>
           );
         })}
+
+        {onOpenAssistant && (
+          <button
+            type="button"
+            onClick={onOpenAssistant}
+            className="ms-auto flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-600/40 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{ASSISTANT_LABEL[language] || ASSISTANT_LABEL.id}</span>
+          </button>
+        )}
       </div>
     </div>
   );

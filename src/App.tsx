@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Header } from './components/layout/Header';
 import { NavigationSubBar } from './components/layout/NavigationSubBar';
 import { OverviewDashboard } from './components/dashboard/OverviewDashboard';
@@ -18,6 +18,12 @@ import { NotificationDrawer } from './components/notifications/NotificationDrawe
 import { ApiDocsModal } from './components/api/ApiDocsModal';
 import { GlobalConsultantHub } from './components/consultant/GlobalConsultantHub';
 import { WakafHub } from './components/wakaf/WakafHub';
+import { ExecutiveSummaryPdfModal } from './components/dashboard/ExecutiveSummaryPdfModal';
+import {
+  SmartVirtualAssistant,
+  AssistantAppContext,
+  AssistantUiAction
+} from './components/assistant/SmartVirtualAssistant';
 
 import {
   Language,
@@ -42,10 +48,15 @@ import {
 import { StorageService } from './services/storage';
 import {
   initialDakwahList,
-  upcomingIslamicEvents
+  upcomingIslamicEvents,
+  branchPerformanceData
 } from './data/mockData';
 import { ExportService } from './services/exportService';
 import { GpsPrayerLocation, formatUtcOffsetAbbr } from './hooks/useRealTimePrayer';
+import {
+  INDONESIAN_CITY_PRESETS,
+  getRealTimePrayerSnapshot
+} from './services/prayerTimeService';
 
 export default function App() {
   // Theme state
@@ -182,6 +193,41 @@ export default function App() {
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState<boolean>(false);
   const [isNotificationDrawerOpen, setIsNotificationDrawerOpen] = useState<boolean>(false);
   const [isApiDocsOpen, setIsApiDocsOpen] = useState<boolean>(false);
+  const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
+  const [isExecPdfModalOpen, setIsExecPdfModalOpen] = useState<boolean>(false);
+
+  // Refresh assistant prayer context every 30s so App.tsx avoids re-rendering every second
+  const [assistantClockNow, setAssistantClockNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setAssistantClockNow(new Date()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const prayerSnapshot = useMemo(() => {
+    if (selectedPrayerCityId === 'gps' && gpsPrayerLocation) {
+      return getRealTimePrayerSnapshot({
+        now: assistantClockNow,
+        latitude: gpsPrayerLocation.latitude,
+        longitude: gpsPrayerLocation.longitude,
+        tzOffsetHours: gpsPrayerLocation.tzOffsetHours,
+        timeZone: gpsPrayerLocation.timeZone,
+        cityDisplay: gpsPrayerLocation.cityDisplay,
+        tzAbbr: gpsPrayerLocation.tzAbbr,
+      });
+    }
+    const preset =
+      INDONESIAN_CITY_PRESETS.find(c => c.id === selectedPrayerCityId) ||
+      INDONESIAN_CITY_PRESETS[0];
+    return getRealTimePrayerSnapshot({
+      now: assistantClockNow,
+      latitude: preset.latitude,
+      longitude: preset.longitude,
+      tzOffsetHours: preset.tzOffsetHours,
+      timeZone: preset.timeZone,
+      cityDisplay: preset.cityDisplay,
+      tzAbbr: preset.tzAbbr,
+    });
+  }, [assistantClockNow, selectedPrayerCityId, gpsPrayerLocation]);
 
   // Handlers
   const handleToggleTheme = () => {
@@ -327,6 +373,95 @@ export default function App() {
 
   const unreadNotifsCount = notifications.filter(n => !n.read).length;
 
+  const formatRupiahCompact = (amount: number): string => {
+    if (amount >= 1_000_000_000) {
+      return `Rp ${(amount / 1_000_000_000).toLocaleString('id-ID', { maximumFractionDigits: 2 })} M`;
+    }
+    return `Rp ${amount.toLocaleString('id-ID')}`;
+  };
+
+  const assistantAppContext = useMemo<AssistantAppContext>(() => {
+    const totalZakatNational = transactions.reduce((acc, curr) => acc + curr.amount, 586_240_000_000);
+    const totalWaqfCollected = cashWaqfPrograms.reduce((acc, p) => acc + p.collectedAmount, 0);
+    const totalWaqfValuation = productiveWaqfAssets.reduce((acc, a) => acc + a.valuationAmount, 0);
+    const topBranches = [...branchPerformanceData]
+      .sort((a, b) => b.performanceScore - a.performanceScore)
+      .slice(0, 5)
+      .map(b => ({
+        name: b.name,
+        code: b.code,
+        score: b.performanceScore,
+        zakatFormatted: formatRupiahCompact(b.zakatCollectedYTD),
+        status: b.status,
+      }));
+
+    return {
+      currentTab,
+      prayerCity: prayerSnapshot.prayerData.city,
+      hijriDate: prayerSnapshot.prayerData.hijriDateStr,
+      nextPrayer: `${prayerSnapshot.nextLabel} ${prayerSnapshot.nextTime} (${prayerSnapshot.countdownFormatted})`,
+      prayerTimes: prayerSnapshot.items.map(item => ({
+        label: item.label,
+        time: item.time,
+      })),
+      membersCount: members.length,
+      activeBranchesText: `${branchPerformanceData.length} Wilayah/Cabang Prioritas`,
+      zakatTotalFormatted: formatRupiahCompact(totalZakatNational),
+      recentTransactions: transactions.slice(0, 5).map(trx => ({
+        code: trx.code,
+        donor: trx.donorName,
+        program: trx.program,
+        amountFormatted: `Rp ${trx.amount.toLocaleString('id-ID')}`,
+        branch: trx.branch,
+      })),
+      topBranches,
+      waqfSummary: {
+        programCount: cashWaqfPrograms.length,
+        collectedFormatted: formatRupiahCompact(totalWaqfCollected),
+        assetCount: productiveWaqfAssets.length,
+        assetValuationFormatted: formatRupiahCompact(totalWaqfValuation),
+      },
+      upcomingEvents: upcomingIslamicEvents.slice(0, 5).map(ev => ({
+        title: ev.title,
+        hijriDate: ev.hijriDate,
+        gregorianDate: ev.gregorianDate,
+        location: ev.location || 'Nasional',
+      })),
+    };
+  }, [
+    currentTab,
+    prayerSnapshot,
+    transactions,
+    members.length,
+    cashWaqfPrograms,
+    productiveWaqfAssets,
+  ]);
+
+  const handleExecuteAssistantAction = useCallback((action: AssistantUiAction) => {
+    switch (action.type) {
+      case 'navigate':
+        if (action.tab === 'security') {
+          setIsSecurityModalOpen(true);
+        } else if (action.tab === 'apiDocs') {
+          setIsApiDocsOpen(true);
+        } else if (action.tab) {
+          handleNavigateTab(action.tab);
+        }
+        break;
+      case 'open_payment':
+        handleOpenPayment(action.program, action.amount);
+        break;
+      case 'open_executive_pdf':
+        setIsExecPdfModalOpen(true);
+        break;
+      case 'open_security':
+        setIsSecurityModalOpen(true);
+        break;
+      default:
+        break;
+    }
+  }, []);
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       
@@ -358,6 +493,7 @@ export default function App() {
           else setCurrentTab(tab);
         }}
         language={language}
+        onOpenAssistant={() => setIsAssistantOpen(true)}
       />
 
       {/* Main Viewport Content */}
@@ -566,6 +702,36 @@ export default function App() {
         isOpen={isApiDocsOpen}
         onClose={() => setIsApiDocsOpen(false)}
         language={language}
+      />
+
+      <ExecutiveSummaryPdfModal
+        isOpen={isExecPdfModalOpen}
+        onClose={() => setIsExecPdfModalOpen(false)}
+        transactions={transactions}
+        members={members}
+        events={upcomingIslamicEvents}
+        cashWaqfPrograms={cashWaqfPrograms}
+        productiveWaqfAssets={productiveWaqfAssets}
+        branches={branchPerformanceData}
+        onDownloaded={filename => {
+          const newNotif: PushNotification = {
+            id: `notif-${Date.now()}`,
+            title: 'Laporan Eksekutif PDF Diunduh',
+            body: `Dokumen "${filename}" lengkap dengan tanda tangan digital ketua dan stempel resmi berhasil diunduh.`,
+            category: 'persyarikatan',
+            timestamp: 'Baru saja',
+            read: false,
+          };
+          setNotifications(StorageService.addNotification(newNotif));
+        }}
+      />
+
+      <SmartVirtualAssistant
+        language={language}
+        appContext={assistantAppContext}
+        isOpen={isAssistantOpen}
+        onOpenChange={setIsAssistantOpen}
+        onExecuteAction={handleExecuteAssistantAction}
       />
 
     </div>

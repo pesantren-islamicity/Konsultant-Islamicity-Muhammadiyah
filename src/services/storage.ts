@@ -14,7 +14,8 @@ import {
   ProductiveWaqfAsset,
   WaqfBlockchainTransaction,
   WaqfBlockchainBlock,
-  WaqfPledgeRecord
+  WaqfPledgeRecord,
+  WaqfDevelopmentProject
 } from '../types';
 import {
   initialMembers,
@@ -34,6 +35,7 @@ import {
   initialWaqfBlockchainBlocks,
   currentUser
 } from '../data/mockData';
+import { initialWaqfDevelopmentProjects } from '../data/mockWaqfDevelopment';
 
 const STORAGE_KEYS = {
   MEMBERS: 'mhd_members_v1',
@@ -55,6 +57,7 @@ const STORAGE_KEYS = {
   WAQF_TX: 'mhd_waqf_blockchain_tx_v1',
   WAQF_BLOCKS: 'mhd_waqf_blockchain_blocks_v1',
   WAQF_PLEDGES: 'mhd_waqf_pledges_v1',
+  WAQF_DEV_PROJECTS: 'mhd_waqf_dev_projects_v1',
 };
 
 export interface SecurityConfig {
@@ -461,7 +464,25 @@ export const StorageService = {
       programs: updatedPrograms,
       transactions: updatedTxList,
     };
-  }
+  },
+
+  getWaqfDevelopmentProjects(): WaqfDevelopmentProject[] {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.WAQF_DEV_PROJECTS);
+      return data ? JSON.parse(data) : initialWaqfDevelopmentProjects;
+    } catch {
+      return initialWaqfDevelopmentProjects;
+    }
+  },
+
+  saveWaqfDevelopmentProjects(projects: WaqfDevelopmentProject[]): WaqfDevelopmentProject[] {
+    try {
+      localStorage.setItem(STORAGE_KEYS.WAQF_DEV_PROJECTS, JSON.stringify(projects));
+    } catch {
+      // Ignore storage quota errors
+    }
+    return projects;
+  },
 };
 
 
